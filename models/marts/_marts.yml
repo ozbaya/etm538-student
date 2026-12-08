@@ -1,0 +1,125 @@
+version: 2
+
+models:
+  - name: dim_date
+    description: >
+      One row per calendar day from 2016 to 2019. Facts join to it through date keys such as
+      purchase_date_key and delivered_date_key, so the same table plays several roles.
+    columns:
+      - name: date_key
+        description: The date as an integer, for example 20180315.
+        data_tests:
+          - unique
+          - not_null
+      - name: date_day
+        description: The calendar date.
+      - name: calendar_year
+        description: Calendar year, for example 2018.
+      - name: calendar_quarter
+        description: Calendar quarter, 1 to 4.
+      - name: month_number
+        description: Month, 1 to 12.
+      - name: month_name
+        description: Month name in English, for example March.
+      - name: year_month
+        description: Year and month, for example 2018-03.
+      - name: day_of_week_number
+        description: Day of the week, 1 (Sunday) to 7 (Saturday).
+      - name: day_name
+        description: Day name in English, for example Monday.
+      - name: is_weekend
+        description: True on Saturdays and Sundays.
+
+  - name: dim_customer
+    description: >
+      Customer dimension of observed location (SCD Type 2). Olist doesn't record address
+      changes: a new row starts when a customer's order ships to a ZIP code prefix different
+      from their previous order's, so a gift sent elsewhere also starts a new row. Filter on
+      is_current = true for each customer's latest observed location. Count customers with
+      customer_unique_id.
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: customer_key
+        description: Surrogate key for one version of a customer's observed location.
+        data_type: string
+        constraints:
+          - type: not_null
+        data_tests:
+          - unique
+      - name: customer_unique_id
+        description: Identifies the person across orders. Use this, not customer_id, to count customers.
+        data_type: string
+        constraints:
+          - type: not_null
+      - name: observed_zip_code_prefix
+        description: ZIP code prefix the customer's orders shipped to during this version.
+        data_type: string
+      - name: observed_city
+        description: City the customer's orders shipped to during this version.
+        data_type: string
+      - name: observed_state
+        description: Two-letter Brazilian state the customer's orders shipped to during this version.
+        data_type: string
+      - name: valid_from
+        description: Purchase time of the first order shipped to this location.
+        data_type: timestamp
+      - name: valid_to
+        description: Purchase time of the first order shipped to a different location; null for the current version.
+        data_type: timestamp
+      - name: is_current
+        description: True for the customer's latest observed location.
+        data_type: boolean
+
+  - name: fct_order_items
+    description: >
+      One row per order line item (grain: order_id + order_item_id), from all orders including
+      canceled ones. Revenue is item price; freight is separate. Exclude order_status
+      'canceled' and 'unavailable' for sales reporting.
+    columns:
+      - name: order_id
+        description: The order this line item belongs to. A degenerate dimension; there is no order dimension table.
+        data_tests:
+          - not_null
+      - name: order_item_id
+        description: Line number within the order, starting at 1.
+      - name: product_id
+        description: Product sold on this line.
+      - name: seller_id
+        description: Seller who fulfilled this line.
+      - name: customer_key
+        description: Key of the customer's observed location at the time of the order (dim_customer).
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_customer')
+                field: customer_key
+      - name: customer_unique_id
+        description: The person who placed the order.
+      - name: order_status
+        description: Current order status, such as delivered, shipped or canceled.
+      - name: order_purchase_timestamp
+        description: When the order was placed.
+      - name: purchase_date_key
+        description: Date the order was placed, as a key to dim_date (dim_date in its purchase-date role).
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+      - name: delivered_date_key
+        description: Date the order reached the customer, as a key to dim_date (dim_date in its delivery-date role). Null if not delivered.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+      - name: product_category
+        description: Product category in English.
+      - name: price
+        description: Item price in Brazilian reais, excluding freight.
+      - name: freight_value
+        description: Freight charged for this item in Brazilian reais.
